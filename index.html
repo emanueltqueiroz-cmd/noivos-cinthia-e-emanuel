@@ -17,7 +17,7 @@
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fffdf8,#15120c);--ink:light-dark(#5a4a22,#eadfc2);--gold:light-dark(#b08d2c,#d6b25a);--soft:light-dark(#f4ecd9,#221d13);--line:light-dark(#e3d4a8,#4a3f25)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:300 16px/1.6 Jost,"Century Gothic",system-ui,sans-serif;overflow-x:clip;text-align:center}
 h1,h2,.script{font-family:"Pinyon Script",cursive;font-weight:400;color:var(--gold);margin:0;line-height:1.05}
 h2{font-size:46px;margin-bottom:14px}
@@ -178,6 +178,7 @@ a{color:inherit}
 
 <style>
 #rsvp form{display:grid;gap:12px;max-width:380px;margin:20px auto 0}
+#rsvp textarea{font:16px Jost,sans-serif;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);text-align:center;resize:vertical}
 #rsvp input{font:16px Jost,sans-serif;min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);text-align:center}
 #msg{min-height:1.6em;font-size:15px}
 .opt{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -192,12 +193,19 @@ footer .script{font-size:64px}
   <h2>Confirme sua presença</h2>
   <p>Ficaremos muito felizes em celebrar com você.</p>
   <form id="f">
-    <input id="nome" placeholder="Seu nome" autocomplete="name" required>
+    <input id="nome" placeholder="Nome completo" autocomplete="name" required>
     <div class="opt" style="font-size:14px"><label><input type="radio" name="vai" value="sim" checked> Estarei presente</label><label><input type="radio" name="vai" value="nao"> Não poderei ir</label></div>
-    <label class="q" id="qbox">Quantas pessoas, contando com você?<input id="qtd" type="number" min="1" max="20" value="1"></label>
-    <a class="btn" id="send" href="#" target="_blank" rel="noopener">Confirmar pelo WhatsApp</a>
-    <p id="msg"></p>
+    <label class="q" id="qbox">Quantas pessoas, contando com você?<input id="qtd" type="number" min="1" max="20" value="1" inputmode="numeric"></label>
+    <input id="tel" type="tel" placeholder="WhatsApp (opcional)" autocomplete="tel" inputmode="tel">
+    <textarea id="rec" rows="3" maxlength="500" placeholder="Deixe um recado para os noivos (opcional)"></textarea>
+    <button class="btn" id="send" type="submit">Confirmar presença</button>
+    <p id="msg" role="status"></p>
   </form>
+  <div id="ok" hidden>
+    <div class="script" style="font-size:64px">Obrigado!</div>
+    <p id="oktxt"></p>
+    <a class="btn ghost" id="cal2" href="">Salvar na agenda</a>
+  </div>
 </section>
 
 <footer><div class="script">C&amp;E</div><p class="up">23 de janeiro de 2027 · Caruaru</p></footer>
@@ -227,18 +235,30 @@ const tick=()=>{
 };
 tick();setInterval(tick,1000);
 
-const f=document.getElementById('f'),send=document.getElementById('send');
-const upd=()=>{
-  const nome=document.getElementById('nome').value.trim()||'(seu nome)',q=document.getElementById('qtd').value||1;
-  const vai=document.querySelector('[name=vai]:checked').value==='sim';
-  document.getElementById('qbox').style.display=vai?'':'none';
-  send.textContent=vai?'Confirmar pelo WhatsApp':'Avisar pelo WhatsApp';
-  const t=vai?'Olá, Cinthia e Emanuel! Confirmo minha presença no casamento de vocês 💛\nNome: '+nome+'\nPessoas: '+q:'Olá, Cinthia e Emanuel! Infelizmente não poderei ir ao casamento, mas desejo muita felicidade a vocês 💛\nNome: '+nome;
-  send.href='https://wa.me/'+WHATS+'?text='+encodeURIComponent(t);
-};
-f.addEventListener('input',upd);f.addEventListener('change',upd);upd();
-f.addEventListener('submit',e=>{e.preventDefault();send.click()});
-send.addEventListener('click',e=>{const n=document.getElementById('nome');if(!n.value.trim()){e.preventDefault();n.focus();document.getElementById('msg').textContent='Escreva seu nome para confirmar.'}else document.getElementById('msg').textContent='Abrimos o WhatsApp com a mensagem pronta. É só tocar em enviar.'});
+const SB='https://jdicjhofnsbptdyjiwvb.supabase.co',KEY='sb_publishable_aKslStFM94SeYKDlOK9s8w_PBuZk1Zv';
+const f=document.getElementById('f'),send=document.getElementById('send'),msg=document.getElementById('msg');
+const $=id=>document.getElementById(id);
+const vaiNow=()=>document.querySelector('[name=vai]:checked').value==='sim';
+const upd=()=>{const v=vaiNow();$('qbox').style.display=v?'':'none';send.textContent=v?'Confirmar presença':'Enviar resposta'};
+f.addEventListener('change',upd);upd();
+f.addEventListener('submit',async e=>{
+  e.preventDefault();
+  const nome=$('nome').value.trim();
+  if(nome.length<2){msg.textContent='Escreva seu nome para confirmar.';$('nome').focus();return}
+  const vai=vaiNow(),q=Math.max(1,Math.min(20,parseInt($('qtd').value)||1));
+  send.disabled=true;send.textContent='Enviando…';msg.textContent='';
+  try{
+    const r=await fetch(SB+'/rest/v1/rpc/casamento_confirmar',{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY,Authorization:'Bearer '+KEY},body:JSON.stringify({p_nome:nome,p_vai:vai,p_pessoas:q,p_telefone:$('tel').value,p_recado:$('rec').value})});
+    if(!r.ok)throw new Error(r.status);
+    f.hidden=true;$('ok').hidden=false;
+    $('oktxt').textContent=vai?(nome.split(' ')[0]+', sua presença está confirmada'+(q>1?' para '+q+' pessoas':'')+'. Mal podemos esperar para celebrar com você!'):(nome.split(' ')[0]+', recebemos sua resposta. Sentiremos sua falta, obrigado pelo carinho!');
+    $('cal2').href=$('cal').href;$('cal2').hidden=!vai;
+  }catch(err){
+    send.disabled=false;upd();
+    const t=vai?'Olá, Cinthia e Emanuel! Confirmo minha presença no casamento 💛\nNome: '+nome+'\nPessoas: '+q:'Olá, Cinthia e Emanuel! Infelizmente não poderei ir ao casamento 💛\nNome: '+nome;
+    msg.innerHTML='Não conseguimos registrar agora. <a href="https://wa.me/'+WHATS+'?text='+encodeURIComponent(t)+'">Toque aqui para confirmar pelo WhatsApp</a>.';
+  }
+});
 }
 </script>
 </body>
